@@ -51,6 +51,15 @@ const starterExamples = [
   },
 ];
 
+const disciplineGuides = [
+  ['hygiene', 'Гигиена', 'Опиши фактор среды, пути воздействия на организм, методы гигиенической оценки и меры профилактики. Отдельно укажи, какие выводы требуют сверки с действующими нормативами.'],
+  ['anatomy', 'Анатомия', 'Опиши строение и топографию, назови ориентиры и соседние структуры. Если применимо, разбери кровоснабжение и иннервацию. Для основных структур приведи русские и латинские названия.'],
+  ['physiology', 'Физиология', 'Разбери функцию по шагам: что запускает процесс, какие структуры участвуют и как регулируется результат. Покажи роль обратной связи и приведи пример реакции здорового организма.'],
+  ['biochemistry', 'Биохимия', 'Покажи исходные вещества, продукты и роль процесса. Для метаболического пути укажи локализацию, ключевые ферменты, кофакторы и точки регуляции. Свяжи изменения пути с их последствиями.'],
+  ['pathophysiology', 'Патофизиология', 'Отдели причины от механизмов развития. Построй цепочку от первичного нарушения до компенсаторных реакций и проявлений. Укажи, где компенсация перестаёт справляться.'],
+  ['pharmacology', 'Фармакология', 'Для учебного разбора укажи класс вещества, мишень, механизм действия и связанные эффекты. Отдельно перечисли основные ограничения и нежелательные эффекты без индивидуальных назначений и дозировок.'],
+];
+
 export function initialChats() {
   return starterExamples.map(({ topic, prompt }) => ({
     id: `demo-${topic}`,
@@ -63,11 +72,25 @@ export function initialChats() {
 }
 
 export function initialTemplates() {
-  return starterExamples.map(({ topic, icon, title, prompt }) => ({ id: `demo-${topic}`, icon, title, prompt }));
+  const generic = starterExamples.map(({ topic, icon, title, prompt }) => ({ id: `demo-${topic}`, icon, title, prompt }));
+  const subjectTemplates = disciplineGuides.map(([id, discipline, guide]) => ({
+    id: `subject-${id}`, icon: 'book', title: `Разбор темы · ${discipline}`, discipline,
+    prompt: `Дисциплина: ${discipline}\n${guide}\n\nТема: [тема]`,
+  }));
+  return [...generic, ...subjectTemplates];
 }
 
 export function demoReply(question, history = []) {
-  const query = question.toLocaleLowerCase('ru');
+  const discipline = question.match(/^Дисциплина:[ \t]*([^\r\n]+)/i)?.[1].trim();
+  if (discipline && discipline.toLocaleLowerCase('ru') !== 'гигиена') {
+    return {
+      role: 'assistant',
+      paragraphs: [`Для дисциплины «${discipline}» в демо нет готовых ответов. Ваш запрос сохранён в чате.`],
+      source: null,
+    };
+  }
+  const subject = discipline ? question.match(/^Тема:[ \t]*([\s\S]*)/mi)?.[1] ?? question : question;
+  const query = subject.toLocaleLowerCase('ru');
   let topic;
   if (/самопроверк|подготов.{0,20}заняти|вопрос.{0,28}(?:заняти|зач[её]т)/.test(query)) topic = 'study';
   else if (/климат/.test(query)) topic = 'climate';

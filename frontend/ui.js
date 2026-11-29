@@ -2,10 +2,11 @@ export const byId = (id) => document.getElementById(id);
 
 export function bindPopup(popup, placement) {
   let trigger;
+  const buttons = () => [...popup.querySelectorAll('button:not([disabled])')].filter((button) => button.getClientRects().length);
 
   function position() {
     if (!popup.matches(':popover-open')) return;
-    const { anchor = trigger, preferAbove = false, alignEnd = false } = placement(trigger);
+    const { anchor = trigger, preferAbove = false, alignEnd = false, centered = false, scrollBody } = placement(trigger);
     const box = anchor.getBoundingClientRect();
     const viewport = window.visualViewport;
     const left = viewport?.offsetLeft ?? 0;
@@ -13,9 +14,16 @@ export function bindPopup(popup, placement) {
     const right = left + (viewport?.width ?? window.innerWidth);
     const bottom = top + (viewport?.height ?? window.innerHeight);
     const gap = 8;
+    if (centered) {
+      popup.style.maxHeight = `${bottom - top - gap * 2}px`;
+      popup.style.left = `${left + (right - left - popup.offsetWidth) / 2}px`;
+      popup.style.top = `${top + (bottom - top - popup.offsetHeight) / 2}px`;
+      return;
+    }
     const above = Math.max(0, box.top - top - gap * 2);
     const below = Math.max(0, bottom - box.bottom - gap * 2);
-    const height = popup.scrollHeight + 2;
+    const hiddenContentHeight = scrollBody ? scrollBody.scrollHeight - scrollBody.clientHeight : 0;
+    const height = popup.scrollHeight + hiddenContentHeight + 2;
     const preferred = preferAbove ? above : below;
     const alternative = preferAbove ? below : above;
     const usePreferred = preferred >= height || preferred >= alternative;
@@ -30,6 +38,7 @@ export function bindPopup(popup, placement) {
     trigger?.setAttribute('aria-expanded', String(event.newState === 'open'));
   });
   popup.addEventListener('keydown', (event) => {
+    if (event.target instanceof HTMLSelectElement) return;
     if (event.key === 'Escape') {
       event.preventDefault();
       event.stopPropagation();
@@ -38,7 +47,7 @@ export function bindPopup(popup, placement) {
       return;
     }
     if (!['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(event.key)) return;
-    const items = [...popup.querySelectorAll('button:not([disabled]):not([hidden])')];
+    const items = buttons();
     if (!items.length) return;
     event.preventDefault();
     const index = items.indexOf(document.activeElement);
@@ -52,6 +61,7 @@ export function bindPopup(popup, placement) {
   window.addEventListener('resize', position);
   window.addEventListener('scroll', position, true);
   window.visualViewport?.addEventListener('resize', position);
+  window.visualViewport?.addEventListener('scroll', position);
 
   return {
     toggle(opener) {
@@ -62,9 +72,10 @@ export function bindPopup(popup, placement) {
       trigger = opener;
       popup.showPopover({ source: opener });
       position();
-      popup.querySelector('button:not([hidden])')?.focus({ preventScroll: true });
+      buttons()[0]?.focus({ preventScroll: true });
     },
     close() { popup.hidePopover(); },
+    reposition: position,
   };
 }
 

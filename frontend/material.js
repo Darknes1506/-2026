@@ -3,7 +3,7 @@ import { materials } from './demo-data.js';
 const topic = new URLSearchParams(location.search).get('topic');
 if (Object.hasOwn(materials, topic)) {
   const { title, page, section, excerpt, context } = materials[topic];
-  document.title = `${title} · Нейро-мед`;
+  document.title = `${title} · Нейромед`;
   document.getElementById('material-title').textContent = title;
   document.getElementById('page-number').textContent = `Страница ${page}`;
   document.getElementById('section-title').textContent = section;

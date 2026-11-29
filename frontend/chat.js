@@ -16,18 +16,39 @@ const chatPopup = byId('chat-popup');
 const historyActions = bindPopup(chatPopup, () => ({ alignEnd: true }));
 const mobileLayout = matchMedia('(max-width: 900px)');
 const storageKey = 'neuromed.demo.chats.v1';
+const draftKey = 'neuromed.demo.drafts.v1';
 const pendingReplies = new Map();
+const drafts = readDrafts();
 const demoReplyDelay = 950;
+const chatError = byId('chat-error');
+const historyError = byId('history-error');
 
-let storageAvailable = true;
 let chats = readStoredChats() ?? initialChats();
 let activeChatId = null;
 let activeCitation = null;
 let historyActionTarget = null;
 let editingMessage = false;
 
+function readDrafts() {
+  try {
+    return new Map(JSON.parse(sessionStorage.getItem(draftKey)));
+  } catch {
+    return new Map();
+  }
+}
+
+function saveDraft(chatId, value) {
+  if (value) drafts.set(chatId, value);
+  else drafts.delete(chatId);
+  try {
+    if (drafts.size) sessionStorage.setItem(draftKey, JSON.stringify([...drafts]));
+    else sessionStorage.removeItem(draftKey);
+  } catch {
+    // Drafts are still available in memory if session storage is unavailable.
+  }
+}
+
 function readStoredChats() {
-  if (!storageAvailable) return null;
   try {
     const stored = JSON.parse(localStorage.getItem(storageKey));
     if (Array.isArray(stored) && stored.every(isChat)) return stored;
@@ -46,12 +67,9 @@ function isChat(chat) {
     });
 }
 
-function saveChats() {
-  try {
-    localStorage.setItem(storageKey, JSON.stringify(chats));
-  } catch {
-    storageAvailable = false;
-  }
+function saveChats(nextChats) {
+  localStorage.setItem(storageKey, JSON.stringify(nextChats));
+  chats = nextChats;
 }
 
 function refreshChats() {
@@ -129,12 +147,13 @@ function renderScreen() {
   if (composer.parentElement !== composerSlot) composerSlot.append(composer);
   question.placeholder = inChat ? 'Уточните вопрос…' : 'Спросите о теме занятия…';
   byId('question-label').textContent = inChat ? 'Уточнение к вопросу' : 'Вопрос по гигиене';
-  question.value = '';
   updateComposer();
   renderHistory();
 }
 
 function selectChat(chatId) {
+  chatError.textContent = '';
+  historyError.textContent = '';
   editingMessage = false;
   closeTemplateHelp();
   const fromDrawer = historyDrawer.open;
@@ -143,7 +162,10 @@ function selectChat(chatId) {
   refreshChats();
   const chat = chats.find(({ id }) => id === chatId);
   activeChatId = chat?.id ?? null;
+  question.value = drafts.get(activeChatId) ?? '';
   messageList.replaceChildren(...(chat?.messages ?? []).map(renderMessage));
+  const unanswered = lastUnansweredQuestion(chat);
+  if (unanswered && !pendingReplies.has(chat.id)) queueReply(chat.id, unanswered);
   renderPendingReply();
   renderScreen();
   messageScroll.scrollTop = messageScroll.scrollHeight;
@@ -153,9 +175,11 @@ function selectChat(chatId) {
 }
 
 function updateComposer() {
-  send.disabled = !question.value.trim() || pendingReplies.has(activeChatId) || editingMessage;
+  const waitingForReply = pendingReplies.has(activeChatId);
+  const chat = chats.find(({ id }) => id === activeChatId);
+  send.disabled = !question.value.trim() || waitingForReply || editingMessage || Boolean(lastUnansweredQuestion(chat));
   for (const button of messageList.querySelectorAll('.edit-message')) {
-    button.disabled = pendingReplies.has(activeChatId) || editingMessage;
+    button.disabled = waitingForReply || editingMessage;
   }
   question.style.height = 'auto';
   question.style.height = `${question.scrollHeight}px`;
@@ -164,8 +188,9 @@ function updateComposer() {
 function submitQuestion(event) {
   event.preventDefault();
   const text = question.value.trim();
-  if (!text || pendingReplies.has(activeChatId) || editingMessage) return;
+  if (!text || send.disabled) return;
 
+  chatError.textContent = '';
   closeTemplateHelp();
   if (sourceDialog.open) sourceDialog.close();
   refreshChats();
@@ -173,7 +198,13 @@ function submitQuestion(event) {
   if (activeChatId && !chat) {
     selectChat(null);
     question.value = text;
+    saveDraft(activeChatId, text);
     updateComposer();
+    return;
+  }
+  if (lastUnansweredQuestion(chat)) {
+    selectChat(chat.id);
+    question.focus({ preventScroll: true });
     return;
   }
   if (!chat) {
@@ -184,16 +215,20 @@ function submitQuestion(event) {
       messages: [],
     };
   }
-  activeChatId = chat.id;
-  const history = chat.messages.slice();
   const userMessage = { id: crypto.randomUUID(), role: 'user', text };
-  chat.messages.push(userMessage);
-  chats = [chat, ...chats.filter((item) => item !== chat)];
-  saveChats();
-  const timer = setTimeout(() => finishReply(chat.id, userMessage, history), demoReplyDelay);
-  pendingReplies.set(chat.id, timer);
+  const updated = { ...chat, messages: [...chat.messages, userMessage] };
+  try {
+    saveChats([updated, ...chats.filter(({ id }) => id !== chat.id)]);
+  } catch {
+    chatError.textContent = 'Не удалось сохранить сообщение. Повторите отправку.';
+    return;
+  }
+  saveDraft(activeChatId, '');
+  activeChatId = chat.id;
+  question.value = '';
+  queueReply(chat.id, userMessage);
   renderScreen();
-  messageList.append(renderMessage(userMessage));
+  messageList.replaceChildren(...updated.messages.map(renderMessage));
   renderPendingReply();
   updateComposer();
   question.focus({ preventScroll: true });
@@ -232,8 +267,9 @@ function beginEdit(wrapper, message) {
   }
 
   wrapper.replaceChildren(form);
-  field.focus();
+  field.focus({ preventScroll: true });
   field.setSelectionRange(field.value.length, field.value.length);
+  form.scrollIntoView({ block: 'nearest', inline: 'nearest' });
   field.addEventListener('input', () => {
     error.textContent = '';
     submit.disabled = sending || !field.value.trim() || field.value.trim() === original;
@@ -283,9 +319,7 @@ function beginEdit(wrapper, message) {
       reply = demoReply(text, history);
       const updated = { ...current, messages: [...history, edited, reply] };
       const nextChats = currentChats.map((item) => item.id === chatId ? updated : item);
-      localStorage.setItem(storageKey, JSON.stringify(nextChats));
-      chats = nextChats;
-      storageAvailable = true;
+      saveChats(nextChats);
     } catch {
       error.textContent = 'Не удалось отправить сообщение. Повторите попытку.';
       return;
@@ -308,16 +342,42 @@ function beginEdit(wrapper, message) {
   });
 }
 
+function lastUnansweredQuestion(chat) {
+  const last = chat?.messages.at(-1);
+  return last?.role === 'user' && typeof last.id === 'string' ? last : null;
+}
+
+function queueReply(chatId, userMessage) {
+  const timer = setTimeout(() => finishReply(chatId, userMessage), demoReplyDelay);
+  pendingReplies.set(chatId, timer);
+}
+
 function renderPendingReply() {
   messageList.querySelector('.pending-reply')?.remove();
-  if (!pendingReplies.has(activeChatId)) return;
+  const chatId = activeChatId;
+  const unanswered = lastUnansweredQuestion(chats.find(({ id }) => id === chatId));
+  const pending = pendingReplies.has(chatId);
+  if (!pending && !unanswered) return;
   const status = document.createElement('p');
   status.className = 'pending-reply';
-  status.textContent = 'Готовим демо-ответ…';
+  status.textContent = pending ? 'Готовим демо-ответ…' : 'Не удалось сохранить ответ.';
+  if (!pending) {
+    const retry = document.createElement('button');
+    retry.type = 'button';
+    retry.className = 'action-button';
+    retry.textContent = 'Повторить';
+    retry.addEventListener('click', () => {
+      queueReply(chatId, unanswered);
+      renderPendingReply();
+      updateComposer();
+      question.focus({ preventScroll: true });
+    });
+    status.append(retry);
+  }
   messageList.append(status);
 }
 
-function finishReply(chatId, userMessage, history) {
+function finishReply(chatId, userMessage) {
   if (!pendingReplies.delete(chatId)) return;
   refreshChats();
   const chat = chats.find(({ id }) => id === chatId);
@@ -327,9 +387,18 @@ function finishReply(chatId, userMessage, history) {
     else renderHistory();
     return;
   }
+  const history = chat.messages.slice(0, index);
   const reply = demoReply(userMessage.text, history);
-  chat.messages.splice(index + 1, 0, reply);
-  saveChats();
+  const updated = { ...chat, messages: [...history, chat.messages[index], reply, ...chat.messages.slice(index + 1)] };
+  try {
+    saveChats(chats.map((item) => item.id === chatId ? updated : item));
+  } catch {
+    if (activeChatId === chatId) {
+      renderPendingReply();
+      updateComposer();
+    }
+    return;
+  }
   if (activeChatId === chatId) {
     const nearBottom = messageScroll.scrollHeight - messageScroll.scrollTop - messageScroll.clientHeight < 80;
     renderPendingReply();
@@ -353,18 +422,25 @@ async function deleteSelectedChat() {
   }
   refreshChats();
   const index = chats.findIndex(({ id }) => id === chat.id);
+  if (index >= 0) {
+    try {
+      saveChats(chats.filter(({ id }) => id !== chat.id));
+    } catch {
+      historyError.textContent = 'Не удалось удалить чат. Повторите попытку.';
+      more.focus({ preventScroll: true });
+      return;
+    }
+  }
+  historyError.textContent = '';
   clearTimeout(pendingReplies.get(chat.id));
   pendingReplies.delete(chat.id);
-  if (index >= 0) {
-    chats.splice(index, 1);
-    saveChats();
-  }
   if (chat.id === activeChatId) selectChat(null);
   else {
     renderHistory();
     const next = historyList.children[Math.min(index, chats.length - 1)]?.querySelector('.history-more');
     (next ?? byId('new-chat')).focus({ preventScroll: true });
   }
+  saveDraft(chat.id, '');
 }
 
 function openSource(id, citation) {
@@ -377,6 +453,7 @@ function openSource(id, citation) {
   byId('source-excerpt').textContent = `«${material.excerpt}»`;
   byId('open-page').href = materialUrl(id);
   if (!sourceDialog.open) showSourceDialog();
+  sourceDialog.querySelector('.source-body').scrollTop = 0;
   byId('close-source').focus({ preventScroll: true });
 }
 
@@ -398,9 +475,27 @@ function syncLayout() {
   }
 }
 
-const closeTemplateHelp = initTemplates(composer, question, updateComposer);
+function syncVisualViewport() {
+  const viewport = window.visualViewport;
+  const useVisualHeight = mobileLayout.matches && viewport?.scale === 1
+    && viewport.height < document.documentElement.clientHeight - 1;
+  const style = document.documentElement.style;
+  style.setProperty('--viewport-height', useVisualHeight ? `${viewport.height}px` : '');
+  style.setProperty('--viewport-top', useVisualHeight ? `${viewport.offsetTop}px` : '');
+}
+
+window.addEventListener('resize', syncVisualViewport);
+window.visualViewport?.addEventListener('resize', syncVisualViewport);
+window.visualViewport?.addEventListener('scroll', syncVisualViewport);
+syncVisualViewport();
+
+const closeTemplateHelp = initTemplates(composer, question);
 composer.addEventListener('submit', submitQuestion);
-question.addEventListener('input', updateComposer);
+question.addEventListener('input', () => {
+  chatError.textContent = '';
+  saveDraft(activeChatId, question.value);
+  updateComposer();
+});
 question.addEventListener('keydown', (event) => {
   if (event.key === 'Enter' && !event.shiftKey && !event.isComposing) {
     event.preventDefault();
@@ -430,4 +525,5 @@ dismissOnBackdrop(historyDrawer);
 dismissOnBackdrop(byId('confirm-dialog'));
 mobileLayout.addEventListener('change', syncLayout);
 syncLayout();
+question.value = drafts.get(null) ?? '';
 renderScreen();

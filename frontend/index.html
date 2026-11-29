@@ -3,8 +3,8 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, interactive-widget=resizes-content">
-  <meta name="theme-color" content="#18181F">
-  <title>Нейро-мед</title>
+  <meta name="theme-color" content="#0e172b">
+  <title>Нейромед</title>
   <link rel="icon" href="./mark.png" type="image/png">
   <link rel="stylesheet" href="./styles.css">
   <script type="module" src="./chat.js"></script>
@@ -31,7 +31,10 @@
     <div class="sidebar-slot">
       <aside class="sidebar" aria-label="История чатов">
         <div class="sidebar-top">
-          <div class="brand"><img src="./mark.png" width="40" height="40" alt="">Нейро-мед</div>
+          <div class="brand">
+            <img class="brand-mark" src="./mark.png" width="40" height="40" alt="">
+            <span class="brand-copy"><strong>Нейромед</strong><small>Для студентов РязГМУ</small></span>
+          </div>
           <button class="icon-button mobile-only" type="button" id="close-history" aria-label="Закрыть историю"><svg class="icon" aria-hidden="true"><use href="#close"/></svg></button>
         </div>
         <button class="new-chat" type="button" id="new-chat"><svg class="icon" aria-hidden="true"><use href="#plus"/></svg>Новый чат</button>
@@ -39,6 +42,7 @@
           <h2 id="history-title"><svg class="icon" aria-hidden="true"><use href="#clock"/></svg>Недавние чаты</h2>
           <ul id="history-list"></ul>
           <p class="history-empty" id="history-empty" hidden>Диалогов пока нет.</p>
+          <p class="operation-error" id="history-error" role="alert"></p>
         </nav>
         <div class="sidebar-footer"><svg class="icon" aria-hidden="true"><use href="#book"/></svg>Кафедра гигиены</div>
       </aside>
@@ -47,7 +51,10 @@
     <main class="main">
       <header class="topbar">
         <button class="icon-button mobile-only" type="button" id="open-history" aria-label="Открыть историю чатов" aria-haspopup="dialog" aria-controls="history-drawer"><svg class="icon" aria-hidden="true"><use href="#menu"/></svg></button>
-        <span class="topbar-brand" id="topbar-brand"><img src="./mark.png" width="25" height="25" alt="">Нейро-мед</span>
+        <span class="topbar-brand" id="topbar-brand">
+          <img class="brand-mark" src="./mark.png" width="28" height="28" alt="">
+          <span class="brand-copy"><strong>Нейромед</strong><small>Для студентов РязГМУ</small></span>
+        </span>
         <span class="topbar-title" id="chat-title">Учебный ассистент</span>
         <span class="demo-label"><span class="demo-desktop">Демо-режим</span><span class="demo-mobile">Демо</span></span>
         <button class="icon-button mobile-only" type="button" id="mobile-new-chat" aria-label="Новый чат"><svg class="icon" aria-hidden="true"><use href="#plus"/></svg></button>
@@ -56,9 +63,8 @@
       <section class="welcome" id="welcome" aria-labelledby="welcome-title">
         <div class="welcome-inner">
           <div class="welcome-heading">
-            <img class="welcome-mark" src="./mark.png" width="62" height="62" alt="">
+            <div class="welcome-identity" aria-hidden="true"><img class="brand-mark welcome-mark" src="./mark.png" width="60" height="60" alt=""></div>
             <h1 id="welcome-title">Что разберём <span>сегодня?</span></h1>
-            <p>Объясним тему, сравним понятия, проверим знания.</p>
           </div>
           <div id="welcome-composer">
             <form class="composer" id="composer">
@@ -71,6 +77,7 @@
                 </div>
                 <button class="send" type="submit" aria-label="Отправить сообщение" disabled><svg class="icon" aria-hidden="true"><use href="#send"/></svg></button>
               </div>
+              <p class="operation-error" id="chat-error" role="alert"></p>
             </form>
           </div>
         </div>
@@ -91,12 +98,14 @@
             </div>
             <button class="icon-button" id="close-source" type="button" aria-label="Закрыть источник" autofocus><svg class="icon" aria-hidden="true"><use href="#close"/></svg></button>
           </div>
-          <div class="source-meta">
-            <p class="source-title"><svg class="icon" aria-hidden="true"><use href="#file"/></svg><span id="source-title"></span></p>
-            <p class="source-page" id="source-page"></p>
+          <div class="source-body">
+            <div class="source-meta">
+              <p class="source-title"><svg class="icon" aria-hidden="true"><use href="#file"/></svg><span id="source-title"></span></p>
+              <p class="source-page" id="source-page"></p>
+            </div>
+            <blockquote class="source-excerpt" id="source-excerpt"></blockquote>
+            <a class="open-page" id="open-page" target="_blank" rel="noopener">Открыть страницу<span class="visually-hidden"> (в новой вкладке)</span></a>
           </div>
-          <blockquote class="source-excerpt" id="source-excerpt"></blockquote>
-          <a class="open-page" id="open-page" target="_blank" rel="noopener">Открыть страницу<span class="visually-hidden"> (в новой вкладке)</span></a>
         </dialog>
       </section>
     </main>
@@ -105,7 +114,14 @@
   <dialog class="history-drawer" id="history-drawer" aria-labelledby="history-title"></dialog>
 
   <div class="popup help-popup" id="help-popup" popover="auto" role="group" aria-labelledby="help-heading">
-    <p class="popup-heading" id="help-heading">Как помочь с вопросом</p>
+    <div class="help-heading-row">
+      <p class="popup-heading" id="help-heading">Как помочь с вопросом</p>
+      <button class="icon-button help-close" id="close-help" type="button" aria-label="Закрыть помощь с вопросом"><svg class="icon" aria-hidden="true"><use href="#close"/></svg></button>
+    </div>
+    <div class="help-filter">
+      <label for="discipline-filter">Дисциплина</label>
+      <select id="discipline-filter"></select>
+    </div>
     <div class="help-options" id="help-options"></div>
     <p class="popup-empty" id="help-empty" hidden>Шаблонов пока нет.</p>
     <button class="popup-action" id="quick-create-template" type="button" hidden><svg class="icon" aria-hidden="true"><use href="#plus"/></svg>Создать шаблон</button>
@@ -117,6 +133,7 @@
       <h2 id="templates-heading">Управление шаблонами</h2>
       <button class="icon-button" id="close-templates" type="button" aria-label="Закрыть управление шаблонами"><svg class="icon" aria-hidden="true"><use href="#close"/></svg></button>
     </div>
+    <p class="operation-error" id="template-error" role="alert"></p>
     <div id="template-list-view">
       <ul class="template-list" id="template-list"></ul>
       <p class="panel-empty" id="template-empty" hidden>Шаблонов пока нет.</p>
@@ -125,8 +142,12 @@
     <form class="template-editor" id="template-editor" hidden>
       <label for="template-title">Название</label>
       <input id="template-title" maxlength="80" required>
+      <label for="template-discipline">Дисциплина (необязательно)</label>
+      <input id="template-discipline" list="template-disciplines" maxlength="80" placeholder="Например, анатомия">
+      <datalist id="template-disciplines"></datalist>
       <label for="template-prompt">Текст запроса</label>
-      <textarea id="template-prompt" rows="5" maxlength="4000" required></textarea>
+      <textarea id="template-prompt" rows="5" maxlength="4000" aria-describedby="template-prompt-hint" required></textarea>
+      <p class="template-prompt-hint" id="template-prompt-hint">Добавьте <code>[тема]</code>, чтобы при вставке выделить место для своей темы.</p>
       <div class="panel-actions">
         <button class="action-button" id="cancel-template" type="button">Отмена</button>
         <button class="action-button primary-button" type="submit">Сохранить</button>
@@ -185,7 +206,7 @@
   </template>
   <template id="assistant-template">
     <article class="assistant-message">
-      <header class="assistant-name"><img src="./mark.png" width="32" height="32" alt="">Нейро-мед <span>Демо-ответ</span></header>
+      <header class="assistant-name"><img class="brand-mark" src="./mark.png" width="32" height="32" alt="">Нейромед <span>Демо-ответ</span></header>
       <div class="assistant-content"></div>
     </article>
   </template>
