@@ -86,6 +86,16 @@ export function initTemplates(composer, question) {
   const disciplineSuggestions = byId('template-disciplines');
   const prompt = byId('template-prompt');
   const error = byId('template-error');
+  const requiredFields = [
+    { field: title, feedback: byId('template-title-error'), message: 'Введите название.' },
+    { field: prompt, feedback: byId('template-prompt-error'), message: 'Введите текст запроса.' },
+  ];
+
+  function setFieldError({ field, feedback }, message) {
+    if (message) field.setAttribute('aria-invalid', 'true');
+    else field.removeAttribute('aria-invalid');
+    feedback.textContent = message;
+  }
 
   try {
     templates = readTemplates();
@@ -118,7 +128,8 @@ export function initTemplates(composer, question) {
       const button = byId('help-option-template').content.firstElementChild.cloneNode(true);
       button.querySelector('use').setAttribute('href', `#${templateIcons.has(template.icon) ? template.icon : 'list'}`);
       button.querySelector('strong').textContent = template.title;
-      button.querySelector('small').textContent = templatePreview(template);
+      const preview = templatePreview(template);
+      button.querySelector('small').textContent = preview.length > 78 ? `${preview.slice(0, 77).trimEnd()}…` : preview;
       button.addEventListener('click', () => applyTemplate(template));
       return button;
     }));
@@ -186,8 +197,7 @@ export function initTemplates(composer, question) {
     title.value = template?.title ?? '';
     discipline.value = template ? disciplineLabel(template) : '';
     prompt.value = template?.prompt ?? '';
-    title.setCustomValidity('');
-    prompt.setCustomValidity('');
+    for (const requiredField of requiredFields) setFieldError(requiredField, '');
     title.focus();
   }
 
@@ -231,14 +241,25 @@ export function initTemplates(composer, question) {
       showList(editorTrigger);
     }
   });
-  for (const field of [title, prompt]) field.addEventListener('input', () => field.setCustomValidity(''));
+  for (const requiredField of requiredFields) {
+    requiredField.field.addEventListener('input', () => setFieldError(requiredField, ''));
+  }
   editor.addEventListener('submit', (event) => {
     event.preventDefault();
+    error.textContent = '';
+    let firstInvalid;
+    for (const requiredField of requiredFields) {
+      const fieldInvalid = !requiredField.field.value.trim();
+      setFieldError(requiredField, fieldInvalid ? requiredField.message : '');
+      if (fieldInvalid) firstInvalid ??= requiredField.field;
+    }
+    if (firstInvalid) {
+      firstInvalid.focus();
+      return;
+    }
+
     const titleText = title.value.trim();
     const promptText = prompt.value.trim();
-    title.setCustomValidity(titleText ? '' : 'Введите название.');
-    prompt.setCustomValidity(promptText ? '' : 'Введите текст запроса.');
-    if (!editor.reportValidity()) return;
 
     const saved = {
       ...editing, id: editing?.id ?? crypto.randomUUID(), title: titleText,

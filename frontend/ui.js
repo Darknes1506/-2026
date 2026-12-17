@@ -14,14 +14,17 @@ export function bindPopup(popup, placement) {
     const right = left + (viewport?.width ?? window.innerWidth);
     const bottom = top + (viewport?.height ?? window.innerHeight);
     const gap = 8;
-    if (centered) {
+    const above = Math.max(0, box.top - top - gap * 2);
+    const below = Math.max(0, bottom - box.bottom - gap * 2);
+    // At large text sizes, keep space for the first option as well as the fixed controls.
+    const firstOption = scrollBody?.firstElementChild;
+    const minHeight = firstOption ? popup.offsetHeight - scrollBody.clientHeight + firstOption.offsetHeight : 0;
+    if (centered || Math.max(above, below) < minHeight) {
       popup.style.maxHeight = `${bottom - top - gap * 2}px`;
       popup.style.left = `${left + (right - left - popup.offsetWidth) / 2}px`;
       popup.style.top = `${top + (bottom - top - popup.offsetHeight) / 2}px`;
       return;
     }
-    const above = Math.max(0, box.top - top - gap * 2);
-    const below = Math.max(0, bottom - box.bottom - gap * 2);
     const hiddenContentHeight = scrollBody ? scrollBody.scrollHeight - scrollBody.clientHeight : 0;
     const height = popup.scrollHeight + hiddenContentHeight + 2;
     const preferred = preferAbove ? above : below;

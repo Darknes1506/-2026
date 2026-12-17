@@ -111,6 +111,11 @@ export function demoReply(question, history = []) {
   };
 }
 
-export function materialUrl(source) {
-  return `./material.html?topic=${encodeURIComponent(source)}#page-${materials[source].page}`;
+export function materialUrl(source, chatId, answerIndex) {
+  const params = new URLSearchParams({ topic: source });
+  if (chatId) {
+    params.set('chat', chatId);
+    if (Number.isSafeInteger(answerIndex)) params.set('answer', String(answerIndex));
+  }
+  return `./material.html?${params}#page-${materials[source].page}`;
 }

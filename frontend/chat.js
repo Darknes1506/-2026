@@ -9,6 +9,15 @@ const historyList = byId('history-list');
 const historyDrawer = byId('history-drawer');
 const sidebarSlot = document.querySelector('.sidebar-slot');
 const sidebar = sidebarSlot.querySelector('.sidebar');
+const historyToggle = byId('toggle-desktop-history');
+const app = sidebarSlot.parentElement;
+const welcome = byId('welcome');
+const campusArtwork = [...welcome.querySelectorAll('.campus-portal, .campus-art')].map((image) => ({
+  image,
+  steps: [...image.querySelectorAll('.campus-step')].reverse(),
+}));
+const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
+const historyLayoutKey = 'neuromed.demo.history-collapsed.v1';
 const messageList = byId('message-list');
 const messageScroll = byId('message-scroll');
 const sourceDialog = byId('source');
@@ -105,7 +114,7 @@ function renderHistory() {
   byId('history-empty').hidden = rows.length !== 0;
 }
 
-function renderMessage(message) {
+function renderMessage(message, index) {
   if (message.role === 'user') {
     const wrapper = byId('user-message-template').content.firstElementChild.cloneNode(true);
     if (message.id) wrapper.dataset.messageId = message.id;
@@ -124,7 +133,7 @@ function renderMessage(message) {
   if (Object.hasOwn(materials, message.source)) {
     const material = materials[message.source];
     const link = byId('citation-template').content.firstElementChild.cloneNode(true);
-    link.href = materialUrl(message.source);
+    link.href = materialUrl(message.source, activeChatId, index);
     link.querySelector('span').textContent = `${material.title}, с. ${material.page}`;
     link.addEventListener('click', (event) => {
       if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
@@ -253,6 +262,7 @@ function beginEdit(wrapper, message) {
   const error = form.querySelector('.edit-error');
   const cancel = form.querySelector('.cancel-edit');
   const submit = form.querySelector('[type="submit"]');
+  const submitLabel = submit.textContent;
   field.value = message.text;
   const original = field.value.trim();
   const history = chat.messages.slice(0, index);
@@ -302,7 +312,7 @@ function beginEdit(wrapper, message) {
         return;
       }
     }
-    submit.textContent = 'Отправляем…';
+    submit.textContent = 'Обновляем ответ…';
     await new Promise((resolve) => setTimeout(resolve, demoReplyDelay));
     if (!form.isConnected) return;
 
@@ -325,7 +335,7 @@ function beginEdit(wrapper, message) {
       return;
     } finally {
       if (error.textContent) {
-        submit.textContent = 'Отправить';
+        submit.textContent = submitLabel;
         setSending(false);
         field.focus();
       }
@@ -334,7 +344,7 @@ function beginEdit(wrapper, message) {
     if (sourceDialog.open && oldContinuation.some((node) => node.contains(activeCitation))) sourceDialog.close();
     oldContinuation.forEach((node) => node.remove());
     const replacement = renderMessage(edited);
-    wrapper.replaceWith(replacement, renderMessage(reply));
+    wrapper.replaceWith(replacement, renderMessage(reply, index + 1));
     editingMessage = false;
     updateComposer();
     renderHistory();
@@ -403,8 +413,9 @@ function finishReply(chatId, userMessage) {
     const nearBottom = messageScroll.scrollHeight - messageScroll.scrollTop - messageScroll.clientHeight < 80;
     renderPendingReply();
     const bubble = messageList.querySelector(`[data-message-id="${CSS.escape(userMessage.id)}"]`);
-    if (bubble) bubble.after(renderMessage(reply));
-    else messageList.append(renderMessage(reply));
+    const answer = renderMessage(reply, index + 1);
+    if (bubble) bubble.after(answer);
+    else messageList.append(answer);
     updateComposer();
     if (nearBottom) messageScroll.scrollTop = messageScroll.scrollHeight;
   }
@@ -451,7 +462,7 @@ function openSource(id, citation) {
   byId('source-title').textContent = material.title;
   byId('source-page').textContent = `Страница ${material.page}`;
   byId('source-excerpt').textContent = `«${material.excerpt}»`;
-  byId('open-page').href = materialUrl(id);
+  byId('open-page').href = citation.href;
   if (!sourceDialog.open) showSourceDialog();
   sourceDialog.querySelector('.source-body').scrollTop = 0;
   byId('close-source').focus({ preventScroll: true });
@@ -460,6 +471,46 @@ function openSource(id, citation) {
 function showSourceDialog() {
   if (mobileLayout.matches) sourceDialog.showModal();
   else sourceDialog.show();
+}
+
+function setHistoryCollapsed(collapsed) {
+  if (collapsed) historyActions.close();
+  app.toggleAttribute('data-history-collapsed', collapsed);
+  const label = collapsed ? 'Развернуть историю чатов' : 'Свернуть историю чатов';
+  historyToggle.setAttribute('aria-expanded', String(!collapsed));
+  historyToggle.setAttribute('aria-label', label);
+  historyToggle.title = label;
+}
+
+let nextStep = 0;
+const stepEffects = new WeakMap();
+
+function pulseNextStep(event) {
+  if (welcome.hidden || event.isComposing) return;
+  const visibleArtwork = campusArtwork.find(({ image }) => image.getClientRects().length > 0);
+  if (!visibleArtwork) return;
+  const { steps } = visibleArtwork;
+  pulseCampusStep(steps[nextStep]);
+  nextStep = (nextStep + 1) % steps.length;
+}
+
+function pulseCampusStep(step) {
+  stepEffects.get(step)?.();
+  if (reducedMotion.matches) {
+    step.classList.add('is-lit');
+    const fade = window.setTimeout(() => step.classList.remove('is-lit'), 215);
+    stepEffects.set(step, () => {
+      clearTimeout(fade);
+      step.classList.remove('is-lit');
+    });
+    return;
+  }
+  const motion = step.animate([
+    { transform: 'translateY(0)', filter: 'brightness(1)' },
+    { transform: 'translateY(-9px)', filter: 'brightness(1.8)', offset: 0.26 },
+    { transform: 'translateY(0)', filter: 'brightness(1)' },
+  ], { duration: 390, easing: 'ease-out' });
+  stepEffects.set(step, () => motion.cancel());
 }
 
 function syncLayout() {
@@ -490,8 +541,29 @@ window.visualViewport?.addEventListener('scroll', syncVisualViewport);
 syncVisualViewport();
 
 const closeTemplateHelp = initTemplates(composer, question);
+try {
+  setHistoryCollapsed(localStorage.getItem(historyLayoutKey) === '1');
+} catch {
+  // The control still works if browser storage is unavailable.
+}
+historyToggle.addEventListener('click', () => {
+  if (!mobileLayout.matches && sidebar.parentElement !== sidebarSlot) syncLayout();
+  const collapsed = historyToggle.getAttribute('aria-expanded') === 'true';
+  setHistoryCollapsed(collapsed);
+  try { localStorage.setItem(historyLayoutKey, collapsed ? '1' : '0'); } catch { /* optional preference */ }
+});
 composer.addEventListener('submit', submitQuestion);
-question.addEventListener('input', () => {
+welcome.querySelector('.campus-art').addEventListener('pointerdown', (event) => {
+  const step = event.target.closest('.campus-step');
+  if (event.button !== 0 || !step) return;
+  event.preventDefault();
+  pulseCampusStep(step);
+});
+question.addEventListener('pointerdown', (event) => {
+  if (event.button === 0 && !mobileLayout.matches) pulseNextStep(event);
+});
+question.addEventListener('input', (event) => {
+  pulseNextStep(event);
   chatError.textContent = '';
   saveDraft(activeChatId, question.value);
   updateComposer();
@@ -506,6 +578,7 @@ byId('new-chat').addEventListener('click', () => selectChat(null));
 byId('mobile-new-chat').addEventListener('click', () => selectChat(null));
 byId('delete-chat').addEventListener('click', deleteSelectedChat);
 byId('open-history').addEventListener('click', () => {
+  if (mobileLayout.matches && sidebar.parentElement !== historyDrawer) syncLayout();
   closeTemplateHelp();
   historyDrawer.showModal();
   byId('close-history').focus();
@@ -526,4 +599,20 @@ dismissOnBackdrop(byId('confirm-dialog'));
 mobileLayout.addEventListener('change', syncLayout);
 syncLayout();
 question.value = drafts.get(null) ?? '';
-renderScreen();
+const returnUrl = new URL(location.href);
+const returnChat = returnUrl.searchParams.get('chat');
+if (returnChat) {
+  const answerParam = returnUrl.searchParams.get('answer');
+  const answerIndex = /^\d+$/.test(answerParam ?? '') ? Number(answerParam) : -1;
+  selectChat(returnChat);
+  if (activeChatId && answerIndex >= 0 && answerIndex < messageList.children.length) {
+    const citation = messageList.children.item(answerIndex)?.querySelector('.citation');
+    citation?.scrollIntoView({ block: 'center', inline: 'nearest' });
+    citation?.focus({ preventScroll: true });
+  }
+  returnUrl.searchParams.delete('chat');
+  returnUrl.searchParams.delete('answer');
+  history.replaceState(history.state, '', returnUrl);
+} else {
+  renderScreen();
+}

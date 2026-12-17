@@ -1,3 +1,4 @@
+import { execFile } from 'node:child_process';
 import { createServer } from 'node:http';
 import { readFile } from 'node:fs/promises';
 
@@ -7,6 +8,11 @@ const files = new Map([
   ['/index.html', ['index.html', 'text/html; charset=utf-8']],
   ['/material.html', ['material.html', 'text/html; charset=utf-8']],
   ['/styles.css', ['styles.css', 'text/css; charset=utf-8']],
+  ['/fonts/fonts.css', ['fonts/fonts.css', 'text/css; charset=utf-8']],
+  ...['literata-cyrillic', 'literata-latin', 'onest-cyrillic', 'onest-latin'].map((name) => {
+    const file = `fonts/${name}.woff2`;
+    return [`/${file}`, [file, 'font/woff2']];
+  }),
   ['/chat.js', ['chat.js', 'text/javascript; charset=utf-8']],
   ['/demo-data.js', ['demo-data.js', 'text/javascript; charset=utf-8']],
   ['/templates.js', ['templates.js', 'text/javascript; charset=utf-8']],
@@ -39,6 +45,33 @@ const server = createServer(async (request, response) => {
   }
 });
 
+const shouldOpen = process.platform === 'win32' && process.argv.includes('--open');
+
+function openDemoBrowser(url) {
+  execFile('rundll32.exe', ['url.dll,FileProtocolHandler', url], (error) => {
+    if (error) console.error('Открой в браузере: ' + url);
+  });
+}
+
+if (shouldOpen) {
+  server.on('error', async (error) => {
+    const url = 'http://127.0.0.1:' + port + '/';
+    if (error.code === 'EADDRINUSE') {
+      try {
+        const response = await fetch(url, { signal: AbortSignal.timeout(2000) });
+        if (response.ok && (await response.text()).includes('class="campus-art"')) {
+          openDemoBrowser(url);
+          return;
+        }
+      } catch {}
+    }
+    console.error('Не удалось запустить «Нейромед»: ' + error.message);
+    process.exitCode = 1;
+  });
+}
+
 server.listen(port, '127.0.0.1', () => {
-  console.log(`Нейро-мед: http://127.0.0.1:${server.address().port}`);
+  const url = 'http://127.0.0.1:' + server.address().port + '/';
+  console.log('Нейро-мед: ' + url);
+  if (shouldOpen) openDemoBrowser(url);
 });
